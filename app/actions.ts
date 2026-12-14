@@ -4,12 +4,13 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from '@/db'
-import { articles, comments, pollVotes, pushSubscriptions, subscribers, videos } from '@/db/schema'
+import { articleReadsDaily, articles, comments, frontPollVotes, pollVotes, pushSubscriptions, subscribers, videos } from '@/db/schema'
 import { sendConfirmation } from '@/lib/newsletter'
 import { allow, LIMITS } from '@/lib/rate-limit'
 import { countAd } from '@/lib/ads'
 import { PLACEMENT_IDS } from '@/lib/ads-shared'
-import { getLiveUpdateList, isArticleLive, searchCards, type Card, type LiveUpdate } from '@/lib/queries'
+import { getFrontPoll, getLiveUpdateList, isArticleLive, searchCards, type Card, type LiveUpdate } from '@/lib/queries'
+import { SITE_TZ } from '@/lib/site'
 
 type Result = { ok: true; message: string } | { ok: false; error: string }
 
@@ -70,7 +71,13 @@ export async function markHelpful(commentId: string): Promise<void> {
 export async function registerRead(articleId: string): Promise<void> {
   const id = z.uuid().safeParse(articleId)
   if (!id.success || !(await allow(LIMITS.counter))) return
-  await db.update(articles).set({ reads: sql`${articles.reads} + 1` }).where(eq(articles.id, id.data))
+  const [a] = await db.update(articles).set({ reads: sql`${articles.reads} + 1` }).where(eq(articles.id, id.data)).returning({ id: articles.id })
+  if (!a) return
+  // Y la del día (hora del periódico), para la analítica por fechas.
+  await db
+    .insert(articleReadsDaily)
+    .values({ articleId: a.id, day: sql`(now() at time zone ${SITE_TZ})::date`, reads: 1 })
+    .onConflictDoUpdate({ target: [articleReadsDaily.articleId, articleReadsDaily.day], set: { reads: sql`${articleReadsDaily.reads} + 1` } })
 }
 
 export async function search(q: string): Promise<Card[]> {
@@ -136,6 +143,37 @@ export async function votePoll(input: z.input<typeof pollInput> & { option: numb
   if (!poll || d.data.option >= poll.opts.length) return null
   await db.insert(pollVotes).values(d.data).onConflictDoNothing()
   return pollCounts(d.data.articleId, d.data.blockId, poll.opts.length, d.data.voter)
+}
+
+/* ---------- Encuesta de la portada ---------- */
+
+const frontPollInput = z.object({ pollId: z.uuid(), voter: z.string().regex(/^[\w-]{16,64}$/) })
+
+async function frontPollCounts(pollId: string, size: number, voter: string): Promise<PollResult> {
+  const rows = await db
+    .select({ option: frontPollVotes.option, n: sql<number>`count(*)::int`, mine: sql<boolean>`bool_or(${frontPollVotes.voter} = ${voter})` })
+    .from(frontPollVotes)
+    .where(eq(frontPollVotes.pollId, pollId))
+    .groupBy(frontPollVotes.option)
+  const counts = Array.from({ length: size }, (_, i) => rows.find((r) => r.option === i)?.n ?? 0)
+  return { counts, total: counts.reduce((a, b) => a + b, 0), mine: rows.find((r) => r.mine)?.option ?? null }
+}
+
+export async function getFrontPollResult(input: z.input<typeof frontPollInput>): Promise<PollResult | null> {
+  const d = frontPollInput.safeParse(input)
+  if (!d.success) return null
+  const poll = await getFrontPoll(d.data.pollId)
+  return poll ? frontPollCounts(poll.id, poll.opts.length, d.data.voter) : null
+}
+
+/** Un voto por navegador; solo mientras la encuesta sigue activa. */
+export async function voteFrontPoll(input: z.input<typeof frontPollInput> & { option: number }): Promise<PollResult | null> {
+  const d = frontPollInput.extend({ option: z.number().int().min(0).max(2) }).safeParse(input)
+  if (!d.success || !(await allow(LIMITS.vote))) return null
+  const poll = await getFrontPoll(d.data.pollId)
+  if (!poll || d.data.option >= poll.opts.length) return null
+  await db.insert(frontPollVotes).values(d.data).onConflictDoNothing()
+  return frontPollCounts(poll.id, poll.opts.length, d.data.voter)
 }
 
 /* ---------- Avisos de última hora (Web Push) ---------- */

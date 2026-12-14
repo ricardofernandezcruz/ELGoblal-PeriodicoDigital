@@ -1,13 +1,13 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { getNewsletterStatus, getPushStatus, getSiteInfoForPanel, saveHome, saveMenu, saveSiteInfo, sendBreakingPush, sendNewsletterTest, type NewsletterStatus } from '@/app/redaccion/actions'
+import { closeFrontPoll, createFrontPoll, getNewsletterStatus, getPushStatus, getSiteInfoForPanel, listFrontPolls, saveHome, saveMenu, saveSiteInfo, sendBreakingPush, sendNewsletterTest, type AdminFrontPoll, type NewsletterStatus } from '@/app/redaccion/actions'
 import { BREAKING_HOURS, breakingUntil, type Breaking } from '@/lib/newsroom-types'
 import { SOCIALS, type SiteInfo } from '@/lib/site-info-shared'
 import { ArtImg } from '@/components/eg/art'
 import { cn } from '@/lib/utils'
 import { useAdmin } from '../store'
-import { B, Card, cp, DlgRow, DlgTitle, Empty, h3, hint, I, inp, pageTitle, QL, Row2, sub, Switch } from '../ui'
+import { B, Card, cp, DlgRow, DlgTitle, Empty, h3, hint, I, inp, lab, pageTitle, QL, Row2, sub, Switch } from '../ui'
 
 const NAMES = ['Nota principal', 'Secundaria 1', 'Secundaria 2']
 
@@ -19,6 +19,148 @@ function breakingNote(saved: Breaking, draft: Breaking) {
   const restart = !saved.on || !saved.at || saved.text !== draft.text || saved.hours !== draft.hours
   if (restart) return `Al guardar se mostrará ${draft.hours ?? 8} horas, hasta el ${hhmm(Date.now() + (draft.hours ?? 8) * 36e5)}.`
   return `En el sitio hasta el ${hhmm(breakingUntil(saved)!)}. Cambia el texto o la duración para reiniciar la cuenta.`
+}
+
+/** Resultados de una encuesta en barras. */
+function PollResults({ p }: { p: AdminFrontPoll }) {
+  return (
+    <div className="grid gap-2">
+      {p.opts.map((o, i) => {
+        const pct = p.total ? Math.round((p.counts[i] / p.total) * 100) : 0
+        return (
+          <div key={i}>
+            <div className="flex justify-between gap-2 text-[13px]">
+              <span className="min-w-0 truncate">{o}</span>
+              <b className="tabular-nums">
+                {pct} % <span className="font-normal text-eg-muted">({p.counts[i]})</span>
+              </b>
+            </div>
+            <div className="h-2 overflow-hidden rounded bg-eg-soft">
+              <i className="block h-full bg-eg-accent" style={{ width: pct + '%' }} />
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Encuesta de la portada: una pregunta con dos o tres respuestas. Publicar otra cierra la anterior. */
+function FrontPollCard() {
+  const { toast } = useAdmin()
+  const [list, setList] = useState<AdminFrontPoll[] | null>(null)
+  const [q, setQ] = useState('')
+  const [opts, setOpts] = useState(['', '', ''])
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const load = () => listFrontPolls().then((r) => setList(r.ok ? r.data : []))
+  useEffect(() => {
+    load()
+  }, [])
+  const active = list?.find((p) => p.active)
+  const past = list?.filter((p) => !p.active).slice(0, 3) ?? []
+  const filled = opts.filter((o) => o.trim()).length
+
+  const publish = async () => {
+    setErr('')
+    if (q.trim().length < 5) return setErr('Escribe una pregunta de al menos 5 caracteres.')
+    if (filled < 2) return setErr('Escribe al menos dos respuestas.')
+    setBusy(true)
+    const r = await createFrontPoll({ q, opts })
+    setBusy(false)
+    if (!r.ok) return setErr(r.error)
+    setQ('')
+    setOpts(['', '', ''])
+    toast('Encuesta publicada en la portada')
+    load()
+  }
+
+  return (
+    <Card className={cp}>
+      <h3 className={h3}>Encuesta de portada</h3>
+      <div className={`${sub} mb-3`}>Sale debajo de «Lo más leído». Una pregunta, dos o tres respuestas, un voto por lector.</div>
+      {list === null ? (
+        <div className={sub}>Cargando…</div>
+      ) : active ? (
+        <div className="mb-4 rounded-lg border border-eg-rule p-3">
+          <div className="mb-1 flex items-center gap-2">
+            <span className="text-[11px] font-bold tracking-[.08em] text-eg-ok uppercase">En portada</span>
+            <span className={sub}>
+              · {active.total} {active.total === 1 ? 'voto' : 'votos'}
+            </span>
+          </div>
+          <b className="mb-2 block font-serif text-[16px] leading-tight">{active.q}</b>
+          <PollResults p={active} />
+          <div className="mt-3 flex gap-2">
+            <B v="out" sm disabled={busy} onClick={load}>
+              Actualizar votos
+            </B>
+            <B
+              v="ghost"
+              sm
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                const r = await closeFrontPoll(active.id)
+                setBusy(false)
+                if (!r.ok) return toast(r.error)
+                toast('Encuesta retirada de la portada')
+                load()
+              }}
+            >
+              Quitar de la portada
+            </B>
+          </div>
+        </div>
+      ) : (
+        <p className={`${sub} mb-3`}>Ahora no hay ninguna encuesta en la portada.</p>
+      )}
+
+      <div className="grid gap-2.5">
+        <b className="text-[13px]">{active ? 'Publicar otra (cierra la actual)' : 'Nueva encuesta'}</b>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="fp-q" className={lab}>
+            Pregunta
+          </label>
+          <input id="fp-q" className={inp} maxLength={200} value={q} placeholder="¿…?" onChange={(e) => setQ(e.target.value)} />
+        </div>
+        {opts.map((o, i) => (
+          <div key={i} className="flex flex-col gap-1.5">
+            <label htmlFor={'fp-o' + i} className={lab}>
+              Respuesta {i + 1} {i === 2 && <span className="font-normal text-eg-muted">(opcional)</span>}
+            </label>
+            <input id={'fp-o' + i} className={inp} maxLength={80} value={o} onChange={(e) => setOpts(opts.map((x, j) => (j === i ? e.target.value : x)))} />
+          </div>
+        ))}
+        <div role="alert" className="text-[13px] text-eg-accent empty:hidden">
+          {err}
+        </div>
+        <div>
+          <B v="acc" sm disabled={busy} onClick={publish}>
+            <I n="check" />
+            {busy ? 'Publicando…' : 'Publicar en la portada'}
+          </B>
+        </div>
+      </div>
+
+      {past.length > 0 && (
+        <details className="mt-4 border-t border-eg-rule pt-3">
+          <summary className="cursor-pointer text-[13px] font-semibold">Resultados de las anteriores</summary>
+          <div className="mt-3 grid gap-4">
+            {past.map((p) => (
+              <div key={p.id}>
+                <b className="block text-[13px] leading-tight">{p.q}</b>
+                <span className={`${sub} mb-1.5 block`}>
+                  {p.total} {p.total === 1 ? 'voto' : 'votos'} · {new Date(p.at).toLocaleDateString('es-DO', { day: 'numeric', month: 'short' })}
+                </span>
+                <PollResults p={p} />
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+    </Card>
+  )
 }
 
 /** Estado del boletín diario, con vista previa y envío de prueba. */
@@ -423,6 +565,7 @@ export function HomeView() {
             </QL>
           </Card>
 
+          {allowed && <FrontPollCard />}
           {allowed && <PushCard text={draft.breaking.text} />}
           {allowed && <SiteInfoCard />}
           {allowed && <NewsletterCard />}

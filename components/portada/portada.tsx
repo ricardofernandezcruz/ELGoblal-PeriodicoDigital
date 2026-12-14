@@ -7,14 +7,14 @@ import { ArtFrame } from '@/components/eg/art'
 import { Chip, Chips } from '@/components/eg/chip'
 import { useToast } from '@/components/eg/toast'
 import { AdSlot } from '@/components/site/ads'
-import { LiveBadge } from '@/components/site/article-extras'
+import { FrontPollBox, LiveBadge } from '@/components/site/article-extras'
 import type { AdMap } from '@/lib/ads-shared'
 import type { Breaking } from '@/lib/newsroom-types'
 import { SiteChrome } from '@/components/site/chrome'
 import { ContinueReading } from '@/components/site/saved'
 import { TimeAgo } from '@/components/site/time-ago'
 import { VideoBand, type VideoHubData } from '@/components/site/video'
-import type { Card } from '@/lib/queries'
+import type { Card, FrontPoll } from '@/lib/queries'
 import { formatTime } from '@/lib/site'
 import { cn } from '@/lib/utils'
 import type { MenuItem } from './site-header'
@@ -50,6 +50,9 @@ export type FrontPage = {
   secondary: Card[]
   mostRead: { hoy: Card[]; sem: Card[] }
   latest: Card[]
+  /** Las tres columnas de opinión más recientes. */
+  opinion: Card[]
+  poll: FrontPoll | null
   updatedAt: string | null
   videos: VideoHubData
   ads: AdMap
@@ -72,10 +75,10 @@ export function Portada({ data }: { data: FrontPage }) {
         <AdSlot p="home-top" className="mt-6 mb-0" />
         {data.hero ? (
           <>
-            <Hero hero={data.hero} secondary={data.secondary} mostRead={data.mostRead} />
+            <Hero hero={data.hero} secondary={data.secondary} mostRead={data.mostRead} poll={data.poll} />
             <AdSlot p="home-mid" className="my-10" />
             <Latest cards={data.latest} />
-            <Opinion cards={data.latest.filter((c) => c.secSlug === 'opinion')} />
+            <Opinion cards={data.opinion} />
           </>
         ) : (
           <div className="py-24 text-center">
@@ -118,7 +121,7 @@ function LiveStrip({ updatedAt }: { updatedAt: string | null }) {
   )
 }
 
-function Hero({ hero, secondary, mostRead }: { hero: Card; secondary: Card[]; mostRead: FrontPage['mostRead'] }) {
+function Hero({ hero, secondary, mostRead, poll }: { hero: Card; secondary: Card[]; mostRead: FrontPage['mostRead']; poll: FrontPoll | null }) {
   const [range, setRange] = useState<'hoy' | 'sem'>(mostRead.hoy.length ? 'hoy' : 'sem')
   const col = 'border-l border-eg-rule px-6 first:border-0 first:pl-0 last:pr-0 max-[900px]:border-0 max-[900px]:px-0 max-[900px]:pb-6'
   return (
@@ -152,27 +155,30 @@ function Hero({ hero, secondary, mostRead }: { hero: Card; secondary: Card[]; mo
         ))}
       </div>
 
-      <aside className={cn(col, 'self-start bg-eg-surface !p-5 max-[900px]:!border-0')} aria-label="Lo más leído">
-        <h3 className="mb-1.5 text-sm font-semibold">Lo más leído</h3>
-        <Chips className="mt-2.5 mb-1.5" role="group" aria-label="Periodo">
-          <Chip pressed={range === 'hoy'} onClick={() => setRange('hoy')}>
-            Hoy
-          </Chip>
-          <Chip pressed={range === 'sem'} onClick={() => setRange('sem')}>
-            Esta semana
-          </Chip>
-        </Chips>
-        {mostRead[range].length ? (
-          mostRead[range].map((c, i) => (
-            <Link key={c.id} href={c.href} className="flex gap-3.5 border-t border-eg-rule py-3">
-              <i className="min-w-7 font-serif text-[28px] leading-none text-eg-accent not-italic">{i + 1}</i>
-              <span className="font-serif text-[17px] leading-[1.25] font-medium">{c.title}</span>
-            </Link>
-          ))
-        ) : (
-          <p className="border-t border-eg-rule pt-3 text-sm text-eg-muted">Aún no hay lecturas en este periodo.</p>
-        )}
-      </aside>
+      <div className={cn(col, 'grid content-start gap-5 !p-0 max-[900px]:!pb-6')}>
+        <aside className="bg-eg-surface p-5" aria-label="Lo más leído">
+          <h3 className="mb-1.5 text-sm font-semibold">Lo más leído</h3>
+          <Chips className="mt-2.5 mb-1.5" role="group" aria-label="Periodo">
+            <Chip pressed={range === 'hoy'} onClick={() => setRange('hoy')}>
+              Hoy
+            </Chip>
+            <Chip pressed={range === 'sem'} onClick={() => setRange('sem')}>
+              Esta semana
+            </Chip>
+          </Chips>
+          {mostRead[range].length ? (
+            mostRead[range].map((c, i) => (
+              <Link key={c.id} href={c.href} className="flex gap-3.5 border-t border-eg-rule py-3">
+                <i className="min-w-7 font-serif text-[28px] leading-none text-eg-accent not-italic">{i + 1}</i>
+                <span className="font-serif text-[17px] leading-[1.25] font-medium">{c.title}</span>
+              </Link>
+            ))
+          ) : (
+            <p className="border-t border-eg-rule pt-3 text-sm text-eg-muted">Aún no hay lecturas en este periodo.</p>
+          )}
+        </aside>
+        {poll && <FrontPollBox key={poll.id} poll={poll} />}
+      </div>
     </section>
   )
 }

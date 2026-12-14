@@ -80,7 +80,8 @@ type NewsroomRow = {
 const toClip = (r: NewsroomRow): Clip & { featured: boolean; secSlug: string | null } => ({
   key: r.id,
   kind: 'newsroom',
-  title: r.title,
+  // El título es opcional (sobre todo en los verticales): sin él, se nombra por su categoría.
+  title: r.title || (r.sec ? `Video de ${r.sec}` : 'Video de El Global'),
   description: r.description,
   published: (r.publishedAt ?? new Date()).toISOString(),
   href: `/video/${r.slug}`,
@@ -189,9 +190,11 @@ export async function getVideoHub() {
   const [own, channels] = await Promise.all([getNewsroomVideos(), getChannelFeeds()])
   const channelLatest = channels.flatMap((c) => c.latest.slice(0, 3))
   const featured = own.find((v) => v.featured) ?? own[0] ?? channelLatest.sort((a, b) => +new Date(b.published) - +new Date(a.published))[0] ?? null
-  const latest = [...own, ...channelLatest]
-    .filter((v) => v.key !== featured?.key)
-    .sort((a, b) => +new Date(b.published) - +new Date(a.published))
+  const byDate = (a: Clip, b: Clip) => +new Date(b.published) - +new Date(a.published)
+  const latest = [...own, ...channelLatest].filter((v) => v.key !== featured?.key).sort(byDate)
+  // En la portada del periódico manda siempre el video más reciente (horizontal: los verticales
+  // ya salen en las historias), como las noticias; el «destacado» solo fija el de la página /video.
+  const newest = [...own, ...channelLatest].filter((v) => !v.vertical).sort(byDate)[0] ?? featured
   // Filas por categoría, solo con videos de la redacción.
   const bySection = new Map<string, { label: string; slug: string | null; items: Clip[] }>()
   for (const v of own) {
@@ -199,5 +202,5 @@ export async function getVideoHub() {
     if (!bySection.has(k)) bySection.set(k, { label: v.label, slug: v.secSlug, items: [] })
     bySection.get(k)!.items.push(v)
   }
-  return { featured, latest, own, sections: [...bySection.values()], channels }
+  return { featured, newest, latest, own, sections: [...bySection.values()], channels }
 }

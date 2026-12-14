@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm'
 import {
   boolean,
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -193,6 +194,53 @@ export const pollVotes = pgTable(
     createdAt: created(),
   },
   (t) => [uniqueIndex('poll_votes_once_idx').on(t.articleId, t.blockId, t.voter)],
+)
+
+/** Encuestas de la portada: una pregunta con 2 o 3 respuestas. Solo una está activa a la vez. */
+export const frontPolls = pgTable(
+  'front_polls',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    question: text('question').notNull(),
+    options: text('options').array().notNull(),
+    active: boolean('active').notNull().default(true),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: created(),
+  },
+  (t) => [
+    index('front_polls_active_idx').on(t.active, t.createdAt),
+    check('front_polls_options', sql`array_length(${t.options}, 1) between 2 and 3`),
+  ],
+)
+
+/** Votos de las encuestas de portada: uno por navegador (voter) y encuesta. */
+export const frontPollVotes = pgTable(
+  'front_poll_votes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    pollId: uuid('poll_id')
+      .notNull()
+      .references(() => frontPolls.id, { onDelete: 'cascade' }),
+    option: integer('option').notNull(),
+    voter: text('voter').notNull(),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex('front_poll_votes_once_idx').on(t.pollId, t.voter)],
+)
+
+/** Lecturas de cada nota por día (hora de Santo Domingo), para la analítica por fechas.
+    articles.reads sigue siendo el total acumulado, que incluye las lecturas anteriores a esta tabla. */
+export const articleReadsDaily = pgTable(
+  'article_reads_daily',
+  {
+    articleId: uuid('article_id')
+      .notNull()
+      .references(() => articles.id, { onDelete: 'cascade' }),
+    day: date('day').notNull(),
+    reads: integer('reads').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.articleId, t.day] }), index('article_reads_daily_day_idx').on(t.day)],
 )
 
 /** Copias de una nota: se guardan solas al escribir y al publicar. */

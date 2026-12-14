@@ -8,7 +8,7 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { db } from '@/db'
 import { ROLES } from '@/db/auth-schema'
-import { account, articles, articleSections, articleVersions, auditLog, authors, comments, media, sections, liveUpdates, session, settings, subscribers, twoFactor, user, videos, type ArticleBlock, type ReviewData as ArticleReview } from '@/db/schema'
+import { account, articles, articleSections, articleVersions, auditLog, authors, comments, frontPolls, frontPollVotes, media, sections, liveUpdates, session, settings, subscribers, twoFactor, user, videos, type ArticleBlock, type ReviewData as ArticleReview } from '@/db/schema'
 import { EmailError, emailReady, sendEmail } from '@/lib/email'
 import { imageKey, MAX_IMAGE, sniffImage } from '@/lib/image'
 import { buildDigest, digestEmail } from '@/lib/newsletter'
@@ -717,6 +717,61 @@ export async function saveHome(input: z.input<typeof homeSchema>): Promise<Actio
     await audit(u, 'home.save', 'settings', 'home', value)
     refreshSite()
     return breaking
+  })
+}
+
+/* ---------- Encuesta de la portada ---------- */
+
+export type AdminFrontPoll = { id: string; q: string; opts: string[]; counts: number[]; total: number; active: boolean; at: string; closedAt: string | null }
+
+/** La encuesta activa y las últimas cerradas, con sus votos. */
+export async function listFrontPolls(): Promise<ActionResult<AdminFrontPoll[]>> {
+  return run(async () => {
+    await requirePermission('home.manage')
+    const polls = await db.select().from(frontPolls).orderBy(desc(frontPolls.active), desc(frontPolls.createdAt)).limit(6)
+    if (!polls.length) return []
+    const votes = await db
+      .select({ poll: frontPollVotes.pollId, option: frontPollVotes.option, n: sql<number>`count(*)::int` })
+      .from(frontPollVotes)
+      .where(inArray(frontPollVotes.pollId, polls.map((p) => p.id)))
+      .groupBy(frontPollVotes.pollId, frontPollVotes.option)
+    return polls.map((p) => {
+      const counts = p.options.map((_, i) => votes.find((v) => v.poll === p.id && v.option === i)?.n ?? 0)
+      return { id: p.id, q: p.question, opts: p.options, counts, total: counts.reduce((a, b) => a + b, 0), active: p.active, at: p.createdAt.toISOString(), closedAt: p.closedAt?.toISOString() ?? null }
+    })
+  })
+}
+
+const frontPollSchema = z.object({
+  q: z.string().trim().min(5, 'Escribe una pregunta de al menos 5 caracteres.').max(200),
+  opts: z
+    .array(z.string().trim().max(80))
+    .transform((l) => l.filter(Boolean))
+    .pipe(z.array(z.string()).min(2, 'Escribe al menos dos respuestas.').max(3, 'Como máximo, tres respuestas.')),
+})
+
+/** Publica una encuesta en la portada. La que hubiera antes se cierra (sus resultados se guardan). */
+export async function createFrontPoll(input: z.input<typeof frontPollSchema>): Promise<ActionResult<void>> {
+  return run(async () => {
+    const u = await requirePermission('home.manage')
+    const d = frontPollSchema.safeParse(input)
+    if (!d.success) throw new UserError(d.error.issues[0]?.message ?? 'Revisa la pregunta y las respuestas.')
+    if (new Set(d.data.opts.map((o) => o.toLowerCase())).size !== d.data.opts.length) throw new UserError('Hay dos respuestas iguales.')
+    await db.update(frontPolls).set({ active: false, closedAt: new Date() }).where(eq(frontPolls.active, true))
+    const [p] = await db.insert(frontPolls).values({ question: d.data.q, options: d.data.opts, createdBy: u.id }).returning({ id: frontPolls.id })
+    await audit(u, 'poll.create', 'front_poll', p.id, d.data)
+    refreshSite()
+  })
+}
+
+/** Quita la encuesta de la portada. */
+export async function closeFrontPoll(id: string): Promise<ActionResult<void>> {
+  return run(async () => {
+    const u = await requirePermission('home.manage')
+    const pid = z.uuid().parse(id)
+    await db.update(frontPolls).set({ active: false, closedAt: new Date() }).where(and(eq(frontPolls.id, pid), eq(frontPolls.active, true)))
+    await audit(u, 'poll.close', 'front_poll', pid)
+    refreshSite()
   })
 }
 

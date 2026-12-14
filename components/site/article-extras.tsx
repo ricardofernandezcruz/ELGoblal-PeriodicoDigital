@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getLiveUpdates, getPoll, votePoll, type PollResult } from '@/app/actions'
+import { getFrontPollResult, getLiveUpdates, getPoll, voteFrontPoll, votePoll, type PollResult } from '@/app/actions'
 import { Icon } from '@/components/eg/icon'
 import { useToast } from '@/components/eg/toast'
 import type { LiveUpdate } from '@/lib/queries'
@@ -121,27 +121,69 @@ function voterId() {
 }
 
 export function Poll({ articleId, block }: { articleId: string; block: { id: string; q: string; opts: string[] } }) {
+  return (
+    <PollView
+      q={block.q}
+      opts={block.opts}
+      load={() => getPoll({ articleId, blockId: block.id, voter: voterId() })}
+      vote={(option) => votePoll({ articleId, blockId: block.id, voter: voterId(), option })}
+      className="my-8"
+    />
+  )
+}
+
+/** Encuesta de la portada (se crea en el panel → Portada). */
+export function FrontPollBox({ poll }: { poll: { id: string; q: string; opts: string[] } }) {
+  return (
+    <PollView
+      q={poll.q}
+      opts={poll.opts}
+      load={() => getFrontPollResult({ pollId: poll.id, voter: voterId() })}
+      vote={(option) => voteFrontPoll({ pollId: poll.id, voter: voterId(), option })}
+      label="Encuesta del día"
+      compact
+    />
+  )
+}
+
+function PollView({
+  q,
+  opts: all,
+  load,
+  vote: send,
+  label = 'Encuesta',
+  compact,
+  className,
+}: {
+  q: string
+  opts: string[]
+  load: () => Promise<PollResult | null>
+  vote: (option: number) => Promise<PollResult | null>
+  label?: string
+  compact?: boolean
+  className?: string
+}) {
   const toast = useToast()
   const [res, setRes] = useState<PollResult | null>(null)
   const [busy, setBusy] = useState(false)
-  const opts = block.opts.map((o, i) => [o, i] as const).filter(([o]) => o.trim())
+  const opts = all.map((o, i) => [o, i] as const).filter(([o]) => o.trim())
 
   useEffect(() => {
-    getPoll({ articleId, blockId: block.id, voter: voterId() }).then((r) => r && r.mine !== null && setRes(r))
-  }, [articleId, block.id])
+    load().then((r) => r && r.mine !== null && setRes(r))
+  }, [q])
 
-  if (!block.q.trim() || opts.length < 2) return null
+  if (!q.trim() || opts.length < 2) return null
   const vote = async (i: number) => {
     setBusy(true)
-    const r = await votePoll({ articleId, blockId: block.id, voter: voterId(), option: i }).catch(() => null)
+    const r = await send(i).catch(() => null)
     setBusy(false)
     if (!r) return toast('No se pudo registrar tu voto. Inténtalo de nuevo.')
     setRes(r)
   }
   return (
-    <section className="my-8 rounded-lg border border-eg-rule bg-eg-card p-5" aria-label="Encuesta">
-      <span className="text-[11px] font-bold tracking-[.1em] text-eg-accent uppercase">Encuesta</span>
-      <h3 className="mt-1.5 mb-4 font-serif text-[23px] leading-[1.2] font-medium">{block.q}</h3>
+    <section className={cn('rounded-lg border border-eg-rule bg-eg-card', compact ? 'p-4' : 'p-5', className)} aria-label={label}>
+      <span className="text-[11px] font-bold tracking-[.1em] text-eg-accent uppercase">{label}</span>
+      <h3 className={cn('mt-1.5 mb-4 font-serif leading-[1.2] font-medium', compact ? 'text-[20px]' : 'text-[23px]')}>{q}</h3>
       <div className="grid gap-2" aria-live="polite">
         {opts.map(([o, i]) => {
           if (!res)

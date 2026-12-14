@@ -55,7 +55,7 @@ function OwnVideos() {
   const remove = (v: AdminVideo) =>
     dialog(
       <>
-        <DlgTitle>Mandar «{v.title}» a la papelera</DlgTitle>
+        <DlgTitle>Mandar «{v.title || 'video sin título'}» a la papelera</DlgTitle>
         <p className="text-sm text-eg-muted">
           Sale del sitio al momento. Puedes restaurarlo durante 30 días; después se borra del todo
           {v.fileUrl ? ', archivo incluido' : ''}.
@@ -105,7 +105,7 @@ function OwnVideos() {
         <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
           {videos.map((v) => (
             <div key={v.id} className="overflow-hidden rounded-xl border border-eg-rule bg-eg-bg">
-              <button type="button" className="relative block aspect-video w-full border-0 bg-black p-0" onClick={() => dialog(<VideoEditor video={v} />, true)} aria-label={'Editar ' + v.title}>
+              <button type="button" className="relative block aspect-video w-full border-0 bg-black p-0" onClick={() => dialog(<VideoEditor video={v} />, true)} aria-label={'Editar ' + (v.title || 'video sin título')}>
                 {v.poster ? <ArtImg src={v.poster} className="opacity-90" /> : <span className="grid size-full place-items-center text-white/70">Sin portada</span>}
                 <span className="absolute top-2 left-2 flex gap-1.5">
                   <Badge k={v.status === 'published' ? 'pub' : ''} className="bg-eg-panel">
@@ -116,7 +116,7 @@ function OwnVideos() {
                 <span className="absolute right-2 bottom-2 rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold text-white">{v.youtubeId ? 'YouTube' : 'Archivo'}</span>
               </button>
               <div className="p-3">
-                <b className="line-clamp-2 font-serif text-[16px] leading-tight">{v.title}</b>
+                <b className={cn('line-clamp-2 font-serif text-[16px] leading-tight', !v.title && 'font-normal text-eg-muted italic')}>{v.title || 'Sin título'}</b>
                 <div className={cn(sub, 'mt-1')}>
                   {v.publishedAt ? fd(v.publishedAt) : 'Sin publicar'} · {num(v.views)} reproducciones
                 </div>
@@ -137,7 +137,7 @@ function OwnVideos() {
                     </a>
                   )}
                   {publisher && (
-                    <B v="ghost" ic sm aria-label={'Eliminar ' + v.title} onClick={() => remove(v)}>
+                    <B v="ghost" ic sm aria-label={'Eliminar ' + (v.title || 'video sin título')} onClick={() => remove(v)}>
                       <I n="trash" />
                     </B>
                   )}
@@ -159,7 +159,7 @@ function OwnVideos() {
               <div key={v.id} className="flex items-center gap-3">
                 <span className="h-10 w-16 flex-none overflow-hidden rounded bg-black">{v.poster && <ArtImg src={v.poster} className="opacity-70" />}</span>
                 <span className="min-w-0 flex-1">
-                  <b className="line-clamp-1 text-sm">{v.title}</b>
+                  <b className="line-clamp-1 text-sm">{v.title || 'Sin título'}</b>
                   <span className={sub}>Se borra del todo el {fd(new Date(new Date(v.deletedAt!).getTime() + 30 * 864e5))}</span>
                 </span>
                 {publisher && (
@@ -243,7 +243,6 @@ function VideoEditor({ video }: { video?: AdminVideo }) {
 
   const save = async (publish: boolean) => {
     setErr('')
-    if (title.trim().length < 3) return setErr('Escribe un título de al menos 3 caracteres.')
     if (source === 'youtube' && !id) return setErr('Pega un enlace de YouTube válido.')
     if (source === 'file' && !fileUrl) return setErr('Sube primero el archivo de video.')
     setBusy(true)
@@ -323,13 +322,14 @@ function VideoEditor({ video }: { video?: AdminVideo }) {
           )}
           <div className="flex flex-col gap-1.5">
             <label htmlFor="v-title" className={lab}>
-              Título
+              Título <span className="font-normal text-eg-muted">(opcional)</span>
             </label>
             <input id="v-title" className={inp} maxLength={160} value={title} onChange={(e) => setTitle(e.target.value)} />
+            {!title.trim() && <span className={hint}>Sin título, en el sitio se muestra como «Video de {sections.find((s) => s.id === sectionId)?.name ?? 'El Global'}».</span>}
           </div>
           <div className="flex flex-col gap-1.5">
             <label htmlFor="v-desc" className={lab}>
-              Descripción
+              Descripción <span className="font-normal text-eg-muted">(opcional)</span>
             </label>
             <textarea id="v-desc" className={cn(ta, 'min-h-[80px]')} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />
           </div>
@@ -367,7 +367,10 @@ function VideoEditor({ video }: { video?: AdminVideo }) {
           </Row2>
           {publisher && (
             <Row2 className="py-0">
-              <span>Destacar arriba en la sección Video</span>
+              <span>
+                Fijar arriba en la página Video
+                <span className={cn(hint, 'block')}>En la portada del periódico siempre sale en grande el último video publicado.</span>
+              </span>
               <Switch checked={featured} onChange={setFeatured} />
             </Row2>
           )}

@@ -37,6 +37,7 @@ const IC = {
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
   hash: '<path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/>',
   up2: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  download: '<path d="M12 4v11M6 10l6 6 6-6M5 20h14"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
   bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4z"/><path d="M10 21h4"/>',
   bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',

@@ -2,7 +2,7 @@ import 'server-only'
 import { and, asc, desc, eq, ilike, inArray, isNotNull, ne, notInArray, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { db } from '@/db'
-import { articles, articleSections, authors, comments, liveUpdates, media, sections, type ArticleBlock, type ReviewData } from '@/db/schema'
+import { articles, articleSections, authors, comments, frontPolls, liveUpdates, media, sections, type ArticleBlock, type ReviewData } from '@/db/schema'
 import { REVIEW_SECTION, type ReviewKind } from './review-shared'
 import { getHome } from './newsroom'
 import { plainText } from './rich-text'
@@ -85,8 +85,40 @@ export async function getMenu() {
   return db.select({ name: sections.name, slug: sections.slug }).from(sections).where(eq(sections.inMenu, true)).orderBy(asc(sections.position))
 }
 
+/** Notas de una sección: las suyas y las de otras secciones que también la eligieron. */
+const inSection = (secId: string) =>
+  or(eq(articles.sectionId, secId), inArray(articles.id, db.select({ id: articleSections.articleId }).from(articleSections).where(eq(articleSections.sectionId, secId))))
+
+/** Las columnas de opinión más recientes, con su propia consulta: así no dependen de cuántas
+    noticias se hayan publicado después (antes salían de las últimas 40 notas y a veces quedaba una). */
+async function getLatestOpinion(limit = 3): Promise<Card[]> {
+  const [sec] = await db.select({ id: sections.id }).from(sections).where(eq(sections.slug, 'opinion'))
+  if (!sec) return []
+  const rows = await cards().where(and(isLive(), inSection(sec.id))).orderBy(desc(liveDate)).limit(limit)
+  return rows.map(toCard)
+}
+
+export type FrontPoll = { id: string; q: string; opts: string[] }
+
+/** Encuesta activa de la portada (la más reciente), o null. */
+export async function getFrontPoll(id?: string): Promise<FrontPoll | null> {
+  const [p] = await db
+    .select({ id: frontPolls.id, q: frontPolls.question, opts: frontPolls.options })
+    .from(frontPolls)
+    .where(id ? and(eq(frontPolls.id, id), eq(frontPolls.active, true)) : eq(frontPolls.active, true))
+    .orderBy(desc(frontPolls.createdAt))
+    .limit(1)
+  return p ?? null
+}
+
 export async function getFrontPage() {
-  const [home, latest, menu] = await Promise.all([getHome(), cards().where(isLive()).orderBy(desc(liveDate)).limit(40), getMenu()])
+  const [home, latest, menu, opinion, poll] = await Promise.all([
+    getHome(),
+    cards().where(isLive()).orderBy(desc(liveDate)).limit(40),
+    getMenu(),
+    getLatestOpinion(),
+    getFrontPoll(),
+  ])
   const all = latest.map(toCard)
   const day = Date.now() - 864e5,
     week = Date.now() - 7 * 864e5
@@ -113,6 +145,8 @@ export async function getFrontPage() {
       sem: byReads(recent).slice(0, 5),
     },
     latest: all.filter((c) => !used.has(c.id)),
+    opinion,
+    poll,
     updatedAt: all[0]?.date ?? null,
   }
 }
@@ -120,14 +154,8 @@ export async function getFrontPage() {
 export async function getSectionPage(slug: string) {
   const [sec] = await db.select().from(sections).where(eq(sections.slug, slug))
   if (!sec) return null
-  // Sus notas y las de otras secciones que también la eligieron.
   const list = await cards()
-    .where(
-      and(
-        isLive(),
-        or(eq(articles.sectionId, sec.id), inArray(articles.id, db.select({ id: articleSections.articleId }).from(articleSections).where(eq(articleSections.sectionId, sec.id)))),
-      ),
-    )
+    .where(and(isLive(), inSection(sec.id)))
     .orderBy(desc(liveDate))
     .limit(30)
   return { section: { name: sec.name, slug: sec.slug }, cards: list.map(toCard), menu: await getMenu() }

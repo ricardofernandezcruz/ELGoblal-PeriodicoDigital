@@ -20,7 +20,10 @@ import { SiteChrome } from './chrome'
 import { TimeAgo } from './time-ago'
 
 export type VideoHubData = {
+  /** Arriba en la página /video (el destacado desde el panel o, si no hay, el más reciente). */
   featured: Clip | null
+  /** En grande en la portada: siempre el último publicado. */
+  newest: Clip | null
   latest: Clip[]
   own: Clip[]
   sections: { label: string; slug: string | null; items: Clip[] }[]
@@ -379,9 +382,12 @@ function ShortsReel({ clips }: { clips: Clip[] }) {
 
 export function VideoBand({ hub }: { hub: VideoHubData }) {
   const [cur, setCur] = useState<Clip | null>(null)
-  if (!hub.featured) return null
-  const featured = cur ?? hub.featured
-  const list = [hub.featured, ...hub.latest].filter((c) => c.key !== featured.key).slice(0, 4)
+  if (!hub.newest) return null
+  const featured = cur ?? hub.newest
+  const list = [...(hub.featured ? [hub.featured] : []), ...hub.latest]
+    .filter((c, i, l) => c.key !== featured.key && l.findIndex((x) => x.key === c.key) === i)
+    .sort((a, b) => +new Date(b.published) - +new Date(a.published))
+    .slice(0, 4)
 
   return (
     <section className="mt-14 border-y border-eg-rule bg-eg-surface" aria-labelledby="t-video">

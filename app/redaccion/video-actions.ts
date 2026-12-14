@@ -49,7 +49,8 @@ function youtubeId(input: string): string | null {
 
 const videoSchema = z.object({
   id: z.uuid().nullable(),
-  title: z.string().trim().min(3).max(160),
+  // Opcional: muchos clips (sobre todo verticales) no necesitan texto.
+  title: z.string().trim().max(160).default(''),
   description: z.string().trim().max(2000).default(''),
   sectionId: z.uuid().nullable(),
   authorId: z.uuid().nullable(),

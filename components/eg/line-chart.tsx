@@ -70,7 +70,7 @@ export function LineChart({
               onBlur={() => setT(null)}
             />
             {showX(i) && (
-              <text x={x(i)} y={H - 8} textAnchor="middle" className="fill-eg-muted font-sans text-[11px]">
+              <text x={x(i)} y={H - 8} textAnchor={i === data.length - 1 ? 'end' : 'middle'} className="fill-eg-muted font-sans text-[11px]">
                 {xLabel(i)}
               </text>
             )}
